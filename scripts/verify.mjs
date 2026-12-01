@@ -1,24 +1,74 @@
-import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../server.mjs';
+import { launchChromium, isolate, smallText } from './browser.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const out=path.join(root,'output');await fs.mkdir(out,{recursive:true});
 const server=createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base=`http://127.0.0.1:${server.address().port}`;
-let browser;const results=[],errors=[],failed=[];
+const plan=JSON.parse(await fs.readFile(path.join(root,'assets/boot-plan.json'),'utf8'));
+let browser;const results=[],errors=[],failed=[],tooSmall=new Set();
 const record=(name)=>{results.push({name,passed:true});console.log(`PASS · ${name}`);};
-const screenshot=async(page,name)=>page.screenshot({path:path.join(out,`${name}.png`),animations:'disabled'});
+const screenshot=async(page,name)=>{await page.screenshot({path:path.join(out,`${name}.png`),animations:'disabled'});for(const item of await smallText(page))tooSmall.add(`${name}: ${item}`);};
+// Records every boot percentage, the files that had arrived when it first read 100, and every notice shown.
+const watch=()=>{
+  window.__boot=[];window.__toasts=[];
+  addEventListener('DOMContentLoaded',()=>{
+    const percent=document.getElementById('boot-percent'),toast=document.getElementById('toast');
+    new MutationObserver(()=>{const value=Number(percent.getAttribute('aria-valuenow'));window.__boot.push(value);if(value===100&&!window.__arrived)window.__arrived=performance.getEntriesByType('resource').map(entry=>new URL(entry.name).pathname);}).observe(percent,{attributes:true,attributeFilter:['aria-valuenow']});
+    new MutationObserver(()=>{if(!toast.hidden&&toast.textContent)window.__toasts.push(toast.textContent);}).observe(toast,{attributes:true,childList:true,characterData:true,subtree:true});
+  });
+};
+const unavailable=page=>page.evaluate(()=>window.__toasts.filter(text=>/暂不可用|暂未载入/.test(text)));
+const starCount=page=>page.locator('#sky-stars').innerText().then(text=>Number(text.replace(/\D/g,'')));
 try{
-  const useChannel=process.env.SOLAR_CHROME_CHANNEL||'chrome';
-  browser=await chromium.launch({channel:useChannel,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
-  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,serviceWorkers:'block'});const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('response',r=>{if(r.status()>=400&&!r.url().includes('/api/'))failed.push({url:r.url(),status:r.status()});});
-  page.setDefaultTimeout(12000);
-  await page.goto(base,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.solarAtlas?.state.ready,{timeout:60000});await page.locator('#landing').waitFor({state:'visible'});await page.waitForTimeout(1200);await screenshot(page,'01-landing');record('landing and local WebGL boot');
+  browser=await launchChromium();
+  // A slower connection makes every step of the boot visible.
+  {
+    const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,serviceWorkers:'block'});await isolate(context,base);
+    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.addInitScript(watch);
+    const network=await context.newCDPSession(page);await network.send('Network.enable');await network.send('Network.emulateNetworkConditions',{offline:false,latency:40,downloadThroughput:2*1024*1024,uploadThroughput:512*1024});
+    await page.goto(base,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.solarBoot?.percent()>10,null,{timeout:60000});await screenshot(page,'00-boot');
+    await page.waitForFunction(()=>window.solarBoot?.percent()===100,null,{timeout:120000});
+    const values=await page.evaluate(()=>window.__boot),arrived=new Set(await page.evaluate(()=>window.__arrived||[]));
+    assert(new Set(values).size>=6,`Boot showed only ${new Set(values).size} distinct values: ${values.join(' ')}`);
+    values.forEach((value,i)=>{if(i){assert(value>=values[i-1],`Boot went back from ${values[i-1]} to ${value}`);assert(value-values[i-1]<=30,`Boot jumped from ${values[i-1]} to ${value}`);}});
+    const late=plan.profiles.desktop.filter(row=>row[5]&&!arrived.has(`/assets/${row[5]}`)).map(row=>row[5]);assert.deepEqual(late,[],'100 % before these boot files arrived');
+    await page.waitForFunction(()=>window.solarAtlas?.state.ready,null,{timeout:20000});await page.locator('#landing').waitFor({state:'visible'});await page.waitForTimeout(1000);
+    assert.deepEqual(await unavailable(page),[],'No unavailable notice after boot');
+    await context.close();record(`boot progress: ${new Set(values).size} steps, never backwards, 100 % after all ${plan.profiles.desktop.filter(row=>row[5]).length} boot files`);
+  }
+  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,serviceWorkers:'block'});await isolate(context,base);const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('response',r=>{if(r.status()>=400&&!r.url().includes('/api/'))failed.push({url:r.url(),status:r.status()});});
+  await page.addInitScript(watch);page.setDefaultTimeout(12000);
+  await page.goto(base,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.solarAtlas?.state.ready,null,{timeout:60000});await page.locator('#landing').waitFor({state:'visible'});await page.waitForTimeout(1200);await screenshot(page,'01-landing');record('landing and local WebGL boot');
   await page.locator('#enter-atlas').click();await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>solarAtlas.state.mode),'atlas');await screenshot(page,'02-atlas');record('enter atlas');
+  // Every display refresh draws a frame (faster displays about 60 per second).
+  const pacing=await page.evaluate(async()=>{const scene=solarAtlas.scene,start=scene.renderedFrames,began=performance.now();let ticks=0;await new Promise(resolve=>{const step=()=>{ticks++;if(performance.now()-began<2000)requestAnimationFrame(step);else resolve();};requestAnimationFrame(step);});const seconds=(performance.now()-began)/1000;return {ticks,frames:scene.renderedFrames-start,seconds};});
+  assert(pacing.frames>=Math.min(pacing.ticks,60*pacing.seconds)*.9,`Rendered ${pacing.frames} frames for ${pacing.ticks} display refreshes`);record(`a frame on every display refresh: ${pacing.frames} frames for ${pacing.ticks} refreshes`);
+  // Labels on the default atlas overlap neither each other nor the page controls.
+  const layout=await page.evaluate(()=>{
+    const rect=element=>{const r=element.getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height};};
+    const labels=[...document.querySelectorAll('#scene-labels .scene-label')].filter(label=>!label.hidden).map(label=>{const parts=[...label.children].map(rect).filter(r=>r.w&&r.h),x=Math.min(...parts.map(r=>r.x)),y=Math.min(...parts.map(r=>r.y));return {name:label.textContent,x,y,w:Math.max(...parts.map(r=>r.x+r.w))-x,h:Math.max(...parts.map(r=>r.y+r.h))-y};});
+    const controls=[...document.querySelectorAll('#timeline,#mode-nav,.explorer-header .tools,#view-caption,.zoom-controls,#planet-rail')].filter(element=>element.checkVisibility()).map(element=>({name:element.id||element.className,...rect(element)}));
+    return {labels,controls};
+  });
+  const overlap=(a,b)=>Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>1&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>1;
+  assert(layout.labels.length>=8,`Only ${layout.labels.length} labels on the atlas`);
+  for(const [i,a] of layout.labels.entries()){for(const b of layout.labels.slice(i+1))assert(!overlap(a,b),`Labels overlap: ${a.name} / ${b.name}`);for(const c of layout.controls)assert(!overlap(a,c),`Label ${a.name} covers ${c.name}`);}
+  record(`${layout.labels.length} atlas labels clear of each other and of the page controls`);
+  // Mission markers: the name on hover, the archive on click.
+  const marker=await page.evaluate(()=>{
+    const scene=solarAtlas.scene,canvas=scene.renderer.domElement,box=canvas.getBoundingClientRect(),positions=scene.missionPoints.geometry.attributes.position.array,point=scene.camera.position.clone();
+    for(let i=0;i<scene.missionRecords.length;i++){if(!scene.markerState[i])continue;point.fromArray(positions,i*3).project(scene.camera);const x=box.left+(point.x*.5+.5)*box.width,y=box.top+(-point.y*.5+.5)*box.height;if(point.z>1||x<20||y<20||x>innerWidth-20||y>innerHeight-20||document.elementFromPoint(x,y)!==canvas||scene.pickMission(x,y,7)!==i)continue;return {x,y,id:scene.missionRecords[i].data.id,name:scene.missionRecords[i].data.name};}
+    return null;
+  });
+  assert(marker,'A mission marker can be reached on the atlas');
+  await page.mouse.move(marker.x,marker.y);await page.locator('#scene-tip').waitFor({state:'visible'});assert((await page.locator('#scene-tip').innerText()).includes(marker.name));
+  await page.mouse.click(marker.x,marker.y);await page.locator('#archive').waitFor({state:'visible'});const picked=await page.evaluate(()=>solarAtlas.state.selection);assert.equal(picked.type,'mission');assert.equal(picked.id,marker.id);
+  await page.locator('#close-archive').click();record('mission marker shows its name on hover and opens its archive on click');
   await page.keyboard.press('Control+k');assert(await page.locator('#search-dialog').evaluate(element=>element.open));assert.equal(await page.evaluate(()=>document.activeElement.id),'search-input');await page.locator('#search-input').fill('旅行者');assert.equal(await page.locator('#search-results [role=option]').count(),2);assert.equal(await page.locator('#search-count').getAttribute('role'),'status');await page.locator('#search-input').press('ArrowDown');assert.equal(await page.locator('#search-input').getAttribute('aria-activedescendant'),'search-option-1');await page.locator('#search-input').fill('无此天体');assert.equal(await page.locator('#search-results [role=option]').count(),0);assert(await page.locator('#search-empty').isVisible());await page.locator('#search-input').fill('VOYAGER 1');await page.locator('#search-input').press('Enter');await page.locator('#archive').waitFor({state:'visible'});assert.match(await page.locator('#archive-content').innerText(),/旅行者一号/);assert.match(await page.locator('#archive-content').innerText(),/历史 \/ 示意位置/);await screenshot(page,'03-mission');await page.locator('#close-archive').click();record('mission search, keyboard navigation, empty state and archive');
   await page.locator('#home').click();await page.keyboard.press('Control+k');assert.equal(await page.evaluate(()=>document.activeElement.id),'search-input');await page.locator('#search-input').fill('JUPITER');await page.locator('#search-input').press('Enter');await page.locator('#archive').waitFor({state:'visible'});assert.equal(await page.evaluate(()=>solarAtlas.state.selection.id),'jupiter');await page.locator('#close-archive').click();await page.locator('#home').click();await page.locator('#enter-atlas').click();record('search entry from landing and English object alias');
   await page.locator('[role=tab][data-mode=three]').click();assert.equal(await page.evaluate(()=>solarAtlas.state.mode),'three');await page.waitForTimeout(500);await screenshot(page,'04-three');
@@ -27,7 +77,11 @@ try{
   await page.locator('[data-panel=layers]').click();await page.locator('#mission-filter').selectOption('telescope');assert.equal(await page.evaluate(()=>solarAtlas.scene.missionCategory),'telescope');await page.locator('#close-panel').click();record('mission filter changes rendered markers');
   await page.locator('[data-panel=layers]').click();await page.locator('#mission-filter').selectOption('probe');await page.locator('#close-panel').click();assert.match(await page.locator('#timeline-count').innerText(),/探测器/);await page.locator('#year-range').fill('1977');await page.locator('#year-range').dispatchEvent('input');assert.match(await page.locator('#timeline-year').innerText(),/1977/);const filteredTimeline=await page.locator('#timeline-count').innerText();assert.match(filteredTimeline,/\d+ 收录任务/);assert(Number.parseInt(filteredTimeline,10)<206);await page.locator('#timeline-play').click();await page.waitForTimeout(400);assert(await page.evaluate(()=>solarAtlas.state.playing));await page.locator('#timeline-play').click();assert(!(await page.evaluate(()=>solarAtlas.state.playing)));record('timeline scrubbing, synchronized category filters and playback');
   await page.locator('[data-panel=quality]').click();await page.locator('[data-quality=low]').click();assert.equal(await page.evaluate(()=>solarAtlas.scene.renderer.getPixelRatio()),.75);await page.locator('[data-quality=high]').click();await page.locator('#close-panel').click();record('quality control updates render resolution');
-  await page.locator('[role=tab][data-mode=deep]').click();await page.waitForTimeout(1200);await page.locator('#deep-directory').click();await page.locator('[data-directory=m31]').click();assert.match(await page.locator('#archive-content').innerText(),/仙女座星系/);await page.locator('#close-archive').click();await screenshot(page,'07-deep');assert((await page.evaluate(()=>solarAtlas.scene.constellations.length))===88);record('deep sky, 88 constellations, object directory');
+  await page.locator('[role=tab][data-mode=deep]').click();const brightStars=await starCount(page);await page.waitForFunction(before=>Number(document.getElementById('sky-stars').textContent.replace(/[^0-9]/g,''))>before,brightStars,{timeout:30000});
+  const deepLabels=await page.evaluate(()=>[...document.querySelectorAll('.deep-label')].filter(label=>!label.hidden).map(label=>[label.querySelector('span')?.textContent,label.querySelector('small')?.textContent]));
+  assert(deepLabels.length>0&&deepLabels.length<=30,`${deepLabels.length} deep-sky labels`);assert(deepLabels.every(([name,id])=>name!==id),'A deep-sky label repeats its name as its catalogue number');
+  assert.deepEqual(await unavailable(page),[],'No unavailable notice in deep sky');record(`deep sky: star count grows from ${brightStars} to ${await starCount(page)}, ${deepLabels.length} labels without repeats`);
+  await page.waitForTimeout(400);await page.locator('#deep-directory').click();await page.locator('[data-directory=m31]').click();assert.match(await page.locator('#archive-content').innerText(),/仙女座星系/);await page.locator('#close-archive').click();await screenshot(page,'07-deep');assert((await page.evaluate(()=>solarAtlas.scene.constellations.length))===88);record('deep sky, 88 constellations, object directory');
   await page.locator('[role=tab][data-mode=flight]').click();await page.waitForTimeout(700);assert(await page.locator('#flight-ui').isVisible());assert(!(await page.evaluate(()=>solarAtlas.scene.scienceRoot.visible)));const before=await page.evaluate(()=>solarAtlas.scene.camera.position.toArray());await page.evaluate(()=>document.activeElement.blur());await page.keyboard.down('w');await page.waitForTimeout(500);await page.keyboard.up('w');const after=await page.evaluate(()=>solarAtlas.scene.camera.position.toArray());assert(before.some((v,i)=>Math.abs(v-after[i])>1e-7));await page.keyboard.press('x');assert((await page.evaluate(()=>solarAtlas.scene.flight.velocity.length()))<1e-5);await page.locator('[data-flight-target=moon]').click();await page.locator('#flight-auto').click();await page.waitForTimeout(300);assert(await page.evaluate(()=>solarAtlas.scene.flight.autopilot));await screenshot(page,'08-flight');await page.locator('#flight-exit').click();record('real-scale flight, thrust, emergency stop, target and autopilot');
   await page.keyboard.press('Control+k');await page.locator('#search-input').fill('地球');await page.keyboard.press('Enter');await page.locator('#archive').waitFor({state:'visible'});assert.match(await page.locator('#archive-content').innerText(),/0\.0167/);await page.locator('.ocean-gateway').click();assert.equal(await page.evaluate(()=>solarAtlas.state.mode),'globe');await page.waitForTimeout(700);await screenshot(page,'09-earth');record('Earth archive and ocean gateway');
   await page.locator('[data-ocean-panel=views]').click();await page.locator('[data-globe-layer=currents]').waitFor({state:'visible'});await page.locator('[data-globe-layer=currents]').click();assert(await page.evaluate(()=>solarAtlas.scene.currentRoot.visible));await page.locator('#close-panel').click();await page.locator('[data-ocean-panel=library]').click();await page.locator('#library-search').fill('黑潮');assert.equal(await page.locator('#library-results .directory-item').count(),1);await page.locator('[data-directory=kuroshio]').click();assert.match(await page.locator('#panel-content').innerText(),/北太平洋/);await page.locator('[data-library-tab=species]').click();await page.locator('[data-directory=whale]').click();assert.match(await page.locator('#panel-content').innerText(),/PHYSETER/);await screenshot(page,'10-ocean');await page.locator('#close-panel').click();record('ocean currents, library search and species archives');
@@ -38,11 +92,12 @@ try{
   await page.locator('[data-ocean-panel=weather]').click();await page.getByText('已获得带有效时间的气象数据',{exact:true}).waitFor();assert.match(await page.locator('#weather-result').innerText(),/18 °C/);record('weather success renders source, units and valid time');
   await page.unroute('**/api/weather?**');await page.route('**/api/weather?**',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'测试上游不可用'})}));await page.locator('[data-action=weather-refresh]').click();await page.getByText('当前气象数据不可用',{exact:true}).waitFor();record('weather service failure is explicit');await page.locator('#close-panel').click();
   await page.locator('#back-solar').click();await page.locator('#close-archive').click();await page.setViewportSize({width:390,height:844});await page.waitForTimeout(600);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);await screenshot(page,'12-mobile-atlas');await page.locator('#timeline-toggle').click();assert.equal(await page.locator('#timeline-toggle').getAttribute('aria-expanded'),'true');await page.locator('#timeline-toggle').click();await page.locator('[data-panel=science]').click();assert(await page.locator('#panel').isVisible());await page.locator('#panel').evaluate(p=>Promise.allSettled(p.getAnimations().map(a=>a.finished)));const bounds=await page.locator('#panel').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=391);await screenshot(page,'13-mobile-panel');await page.locator('#close-panel').click();record('390px mobile navigation, drawer and contained panels');
-  await page.setViewportSize({width:1440,height:1000});await page.locator('#home').click();await page.locator('#landing-lang').click();assert.equal(await page.locator('#landing-title').innerText(),'Solar Atlas');await page.locator('#enter-atlas').click();await page.reload();await page.waitForFunction(()=>window.solarAtlas?.state.ready,{timeout:60000});await page.locator('#explorer-ui').waitFor({state:'visible'});await page.locator('#boot').waitFor({state:'hidden'});assert(!(await page.locator('#landing').isVisible()));assert.equal(await page.evaluate(()=>solarAtlas.state.lang),'en');record('language preference and direct URL restoration');
+  await page.setViewportSize({width:1440,height:1000});await page.locator('#home').click();await page.locator('#landing-lang').click();assert.equal(await page.locator('#landing-title').innerText(),'Solar Atlas');await page.locator('#enter-atlas').click();await page.reload();await page.waitForFunction(()=>window.solarAtlas?.state.ready,null,{timeout:60000});await page.locator('#explorer-ui').waitFor({state:'visible'});await page.locator('#boot').waitFor({state:'hidden'});assert(!(await page.locator('#landing').isVisible()));assert.equal(await page.evaluate(()=>solarAtlas.state.lang),'en');record('language preference and direct URL restoration');
   const protectedPath=await fetch(`${base}/%2e%2e%2fpackage-lock.json`);assert.equal(protectedPath.status,403);const invalid=await fetch(`${base}/api/weather?lat=not-a-number&lon=0`);assert.equal(invalid.status,400);const post=await fetch(base,{method:'POST'});assert.equal(post.status,405);record('server traversal protection, coordinate validation and method restriction');
+  assert.deepEqual([...tooSmall],[],'Text below 11 px (Chinese) or 9 px (other) in these views');record('all visible text at least 11 px in Chinese and 9 px otherwise');
   assert.deepEqual(errors,[],'No browser runtime errors');assert.deepEqual(failed,[],'No missing local assets');record('zero browser runtime errors and zero missing assets');
   await fs.writeFile(path.join(out,'verification.json'),JSON.stringify({passed:true,date:new Date().toISOString(),results,errors,failed},null,2));console.log(`\n${results.length} checks passed. Screenshots: ${out}`);
 }catch(error){
-  console.error(error);await fs.writeFile(path.join(out,'verification.json'),JSON.stringify({passed:false,date:new Date().toISOString(),results,errors,failed,error:error.message},null,2));if(browser){const page=browser.contexts()[0]?.pages()[0];if(page)try{await screenshot(page,'failure');await fs.writeFile(path.join(out,'failure.txt'),await page.locator('body').innerText());}catch{}}
+  console.error(error);await fs.writeFile(path.join(out,'verification.json'),JSON.stringify({passed:false,date:new Date().toISOString(),results,errors,failed,tooSmall:[...tooSmall],error:error.message},null,2));if(browser){const page=browser.contexts().at(-1)?.pages()[0];if(page)try{await page.screenshot({path:path.join(out,'failure.png')});await fs.writeFile(path.join(out,'failure.txt'),await page.locator('body').innerText());}catch{}}
   process.exitCode=1;
 }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

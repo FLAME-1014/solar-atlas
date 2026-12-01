@@ -10,7 +10,7 @@
     "prestart": "npm run build",
     "start": "node server.mjs",
     "assets": "node scripts/fetch-assets.mjs",
-    "assets:mobile": "node scripts/optimize-mobile.mjs",
+    "assets:textures": "node scripts/optimize-textures.mjs",
     "weather": "node scripts/refresh-weather.mjs",
     "build:site": "node scripts/build-site.mjs",
     "test:mobile": "npm run build && node scripts/verify-mobile.mjs",
@@ -19,7 +19,8 @@
     "precheck": "npm run build",
     "check": "node scripts/check.mjs",
     "pretest": "npm run build",
-    "test": "node scripts/verify.mjs"
+    "test": "node scripts/verify.mjs",
+    "perf": "npm run build && node scripts/measure-load.mjs"
   },
   "engines": {
     "node": ">=20"

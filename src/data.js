@@ -21,6 +21,8 @@ export const PLANETS = [
 
 export const MOON = { id:'moon', name:'月球', en:'THE MOON', kind:'天然卫星', color:'#c4c2b8', radius:1737.4, mass:7.342e22, temperature:-20, day:655.7, tilt:6.68, a:0.00257, e:0.0549, period:27.322, moons:0, size:0.29, subtitle:'地球唯一的天然卫星，保存着太阳系早期的撞击记录', description:'月球被潮汐锁定，总是大致以同一面朝向地球。深色月海是古老熔岩平原，明亮高地保存着密集的撞击坑。月球几乎没有大气，极区永久阴影区域可能保存水冰。', composition:'岩石地壳与地幔 · 小型金属核心', atmosphere:'极稀薄外逸层', source:'https://science.nasa.gov/moon/' };
 MOON.parent='earth';
+// Scene labels use the short names; the full designation appears on hover and in the archive.
+const SMALL_BODY_SHORT={halley:['HALLEY','哈雷彗星'],'67p':['67P','彗星'],encke:['ENCKE','恩克彗星'],wild2:['WILD 2','维尔特二号']};
 export const SMALL_BODIES=[
   ['halley','哈雷彗星','1P/HALLEY','彗星',5.5,2.2e14,17.834,.967,162.26,27509,58.42,111.33,135],
   ['67p','67P 楚留莫夫—格拉西缅科彗星','67P/CHURYUMOV–GERASIMENKO','彗星',1.65,9.98e12,3.464,.64,7.04,2350,50.14,12.78,72],
@@ -30,7 +32,7 @@ export const SMALL_BODIES=[
   ['vesta','灶神星','VESTA','小行星',262.7,2.59e20,2.361,.0887,7.14,1325,103.85,150.99,63],
   ['pallas','智神星','PALLAS','小行星',256,2.04e20,2.773,.23,34.84,1686,173.1,310.2,69],
   ['hygiea','健神星','HYGIEA','小行星',217,8.67e19,3.14,.117,3.83,2033,283.2,312.2,73]
-].map(([id,name,en,kind,radius,mass,a,e,inclination,period,node,perihelion,distance],i)=>({id,name,en,kind,radius,mass,a,e,inclination,period,node,perihelion,distance,anomaly:i*37+15,color:kind==='彗星'?'#99c2cb':'#a6a194',size:kind==='彗星'?.18:.28,textureName:'moon',temperature:null,tilt:0,day:0,estimatedMass:kind==='彗星',moons:0,subtitle:`${kind==='彗星'?'来自冰与尘埃的小世界':'小行星带中的小世界'}`,description:`${name}是太阳系中的${kind}。它的轨道半长轴约 ${a} AU，公转周期约 ${(period/365.256).toFixed(2)} 年。彗星接近太阳时，挥发物与尘埃可形成彗发和彗尾；彗尾不是物体飞行路径的烟迹。轨道与相位采用静态根数近似，表面纹理为示意。`,composition:kind==='彗星'?'冰、尘埃与岩石成分':'岩石 / 冰质小天体，依对象不同',atmosphere:'没有稳定的浓厚大气；彗星可能具有暂时彗发',source:'https://science.nasa.gov/solar-system/small-bodies/'}));
+].map(([id,name,en,kind,radius,mass,a,e,inclination,period,node,perihelion,distance],i)=>({id,name,en,short:SMALL_BODY_SHORT[id]?.[0]||en,shortName:SMALL_BODY_SHORT[id]?.[1]||name,kind,radius,mass,a,e,inclination,period,node,perihelion,distance,anomaly:i*37+15,color:kind==='彗星'?'#99c2cb':'#a6a194',size:kind==='彗星'?.18:.28,textureName:'moon',temperature:null,tilt:0,day:0,estimatedMass:kind==='彗星',moons:0,subtitle:`${kind==='彗星'?'来自冰与尘埃的小世界':'小行星带中的小世界'}`,description:`${name}是太阳系中的${kind}。它的轨道半长轴约 ${a} AU，公转周期约 ${(period/365.256).toFixed(2)} 年。彗星接近太阳时，挥发物与尘埃可形成彗发和彗尾；彗尾不是物体飞行路径的烟迹。轨道与相位采用静态根数近似，表面纹理为示意。`,composition:kind==='彗星'?'冰、尘埃与岩石成分':'岩石 / 冰质小天体，依对象不同',atmosphere:'没有稳定的浓厚大气；彗星可能具有暂时彗发',source:'https://science.nasa.gov/solar-system/small-bodies/'}));
 export const MOONS=moonCatalog.moons.map(fact=>{
   if(fact.id==='moon')return MOON;
   const parent=PLANETS.find(p=>p.id===fact.parent);const aKm=Math.cbrt(6.6743e-11*parent.mass*(Math.abs(fact.period)*86400/(Math.PI*2))**2)/1000;

@@ -14,10 +14,12 @@ export class FlatScene {
     this.canvas.addEventListener('wheel',e=>{e.preventDefault();this.zoom(e.deltaY>0?1:-1);},{passive:false});
   }
   async init(){
-    this.callbacks.onProgress?.(.5,'兼容场景');this.running=true;this.tick=()=>{if(!this.running)return;this.elapsed+=1/30;this.draw();this.frame=setTimeout(this.tick,1000/30);};this.tick();this.canvas.dataset.ready='true';this.callbacks.onProgress?.(1,'READY');this.callbacks.onReady?.();
-    for(const id of ['earth','sun','moon','saturn']){const image=new Image();image.onload=()=>this.textures[id]=image;image.src=`./assets/mobile/${id==='saturn'?'saturn-uv':id}.jpg`;}
-    const rings=new Image();rings.onload=()=>this.textures.ring=rings;rings.src='./assets/mobile/saturn-ring.png';
-    fetch('./assets/catalog/constellations.json').then(r=>r.json()).then(data=>{this.constellations=data.figures;this.callbacks.onCatalog?.(data);}).catch(()=>{});
+    // Before entry the boot screen switches to the compatibility list: these images and the star catalogue.
+    const boot=window.solarBoot,booting=Boolean(boot&&!boot.entered());if(booting&&boot.profile()!=='lite')boot.useProfile('lite');
+    this.running=true;this.tick=()=>{if(!this.running)return;this.elapsed+=1/30;this.draw();this.frame=setTimeout(this.tick,1000/30);};this.tick();this.canvas.dataset.ready='true';boot?.done('build');
+    if(booting)boot.coreReady(()=>this.callbacks.onReady?.());else this.callbacks.onReady?.();
+    for(const [key,file] of [['earth','earth'],['sun','sun'],['moon','moon'],['saturn','saturn-uv'],['ring','saturn-ring']]){const image=new Image(),id=`tex:${file}`;image.onload=()=>{this.textures[key]=image;boot?.done(id);};image.onerror=()=>boot?.done(id,false);image.src=`./assets/base/${file}.${file==='saturn-ring'?'png':'jpg'}`;}
+    fetch('./assets/catalog/constellations.json').then(r=>r.json()).then(data=>{this.constellations=data.figures;this.catalogStars=data.stars?.length||0;this.callbacks.onCatalog?.(data);boot?.done('constellations');}).catch(()=>boot?.done('constellations',false));
     return this;
   }
   resize(){this.width=this.container.clientWidth||innerWidth;this.height=this.container.clientHeight||innerHeight;this.canvas.width=this.width*this.ratio;this.canvas.height=this.height*this.ratio;this.canvas.style.width=this.width+'px';this.canvas.style.height=this.height+'px';}
@@ -56,13 +58,13 @@ export class FlatScene {
       if(this.mode==='globe'&&this.globeLayer==='currents')for(const flow of OCEAN_CURRENTS){c.beginPath();flow.points.forEach(([lon,lat],i)=>{const px=x+lon/180*r,py=y-lat/90*r;i?c.lineTo(px,py):c.moveTo(px,py);});c.strokeStyle=flow.warm?'#efbb7c':'#7cc9de';c.lineWidth=1.5;c.stroke();}c.restore();c.strokeStyle='#65c6d344';c.lineWidth=5;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();
       if(this.mode==='flight'){this.callbacks.onFlight?.({elapsed:(Date.now()-(this.flight.started||Date.now()))/1000,sunAU:1,closest:'地球',travelled:0,irradiance:1361,lightSun:499,gravity:.27,escape:4.6,gamma:1,distance:38000,speed:0,altitude:31629,acceleration:.27,cruise:this.flight.speed,autopilot:false});}
     }else if(this.mode==='deep'){
-      c.strokeStyle='#8faabe55';c.font='11px sans-serif';for(let i=0;i<Math.min(20,this.constellations.length);i++){const f=this.constellations[i],p=f.coord||f.points?.[0]||[i*17,20];c.fillStyle='#b1b6bb';c.fillText(f.name,((p[0]+360)%360)/360*w,(.5-p[1]/180)*h);}this.callbacks.onStats?.({ra:this.sky?.ra||268,dec:this.sky?.dec||-27,fov:72,fps:30,stars:0});
+      c.strokeStyle='#8faabe55';c.font='11px sans-serif';for(let i=0;i<Math.min(20,this.constellations.length);i++){const f=this.constellations[i],p=f.coord||f.points?.[0]||[i*17,20];c.fillStyle='#b1b6bb';c.fillText(f.name,((p[0]+360)%360)/360*w,(.5-p[1]/180)*h);}this.callbacks.onStats?.({ra:this.sky?.ra||268,dec:this.sky?.dec||-27,fov:72,fps:30,stars:this.catalogStars||0});
     }else{
       const cx=this.landing?w*.65:w*.5,cy=h*.48,max=Math.min(w*.43,h*.31)*this.zoomLevel;
-      for(let i=1;i<PLANETS.length;i++){const r=max*(.18+i*.082);if(this.settings.orbits){c.strokeStyle='#b6a17a30';c.lineWidth=.7;c.beginPath();c.ellipse(cx,cy,r,r*.47,0,0,Math.PI*2);c.stroke();}const p=PLANETS[i],orbit=orbitalPosition(p,this.date),angle=this.mode==='atlas'?i*.69:Math.atan2(orbit[2],orbit[0]);const x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r*.47,size=(p.size*2.5+2)*(p.id===this.selected?1.4:1);c.beginPath();c.arc(x,y,size,0,Math.PI*2);c.fillStyle=p.color;c.fill();this.hits.push({x,y,r:size,id:p.id});if(this.settings.labels&&!this.landing){c.font='10px sans-serif';c.fillStyle=p.id===this.selected?'#f0c68d':'#bfc4c2';c.textAlign='center';c.fillText(p.name,x,y-size-9);}}
+      for(let i=1;i<PLANETS.length;i++){const r=max*(.18+i*.082);if(this.settings.orbits){c.strokeStyle='#b6a17a30';c.lineWidth=.7;c.beginPath();c.ellipse(cx,cy,r,r*.47,0,0,Math.PI*2);c.stroke();}const p=PLANETS[i],orbit=orbitalPosition(p,this.date),angle=this.mode==='atlas'?i*.69:Math.atan2(orbit[2],orbit[0]);const x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r*.47,size=(p.size*2.5+2)*(p.id===this.selected?1.4:1);c.beginPath();c.arc(x,y,size,0,Math.PI*2);c.fillStyle=p.color;c.fill();this.hits.push({x,y,r:size,id:p.id});if(this.settings.labels&&!this.landing){c.font='11px sans-serif';c.fillStyle=p.id===this.selected?'#f0c68d':'#bfc4c2';c.textAlign='center';c.fillText(p.name,x,y-size-9);}}
       const glow=c.createRadialGradient(cx,cy,0,cx,cy,37);glow.addColorStop(0,'#ffdb8c');glow.addColorStop(.25,'#e9ab51');glow.addColorStop(1,'#ecad4800');c.fillStyle=glow;c.fillRect(cx-37,cy-37,74,74);this.hits.push({x:cx,y:cy,r:14,id:'sun'});
     }
-    if(!this.landing){c.textAlign='center';c.fillStyle='#8eaaa9';c.font='10px sans-serif';c.fillText('兼容视图 · 无需 WebGL · 档案与目录可正常浏览',w/2,this.mode==='globe'?h-88:h-224);}
+    if(!this.landing){c.textAlign='center';c.fillStyle='#8eaaa9';c.font='11px sans-serif';c.fillText('兼容视图 · 无需 WebGL · 档案与目录可正常浏览',w/2,this.mode==='globe'?h-88:h-224);}
   }
   drawSaturn(w,h){
     const c=this.ctx,tour=this.saturnTour,closeWidth=clamp(.68-(1440-w)*.00009,.56,.68),approach=tour.framing[0],width=.24*(closeWidth/.24)**approach,scale=Math.min(w*width/2.16,h*.42),cx=w*.5,cy=h*.51,angle=tour.framing[1]*Math.PI/180;
@@ -70,7 +72,7 @@ export class FlatScene {
     const outer=scale*1.08,texture=this.textures.ring;
     if(texture?.complete){const height=Math.min(40,outer*.12);c.globalAlpha=.88;c.drawImage(texture,0,0,texture.naturalWidth,texture.naturalHeight,-outer,-height/2,outer*2,height);}
     else{const gradient=c.createLinearGradient(cx-outer,0,cx+outer,0);gradient.addColorStop(0,'#9d8966');gradient.addColorStop(.2,'#d4c29b');gradient.addColorStop(.35,'#6b5b48');gradient.addColorStop(.48,'#e0cca1');gradient.addColorStop(.65,'#8c7655');gradient.addColorStop(1,'#b39c71');c.fillStyle=gradient;c.fillRect(-outer,0,outer*2,Math.max(1,scale*.045));}
-    c.restore();c.beginPath();c.arc(cx,cy,scale*.5,0,Math.PI*2);if(this.textures.saturn?.complete)c.clip();else{const gradient=c.createLinearGradient(cx-scale/2,0,cx+scale/2,0);gradient.addColorStop(0,'#948675');gradient.addColorStop(.36,'#e1cfa7');gradient.addColorStop(.72,'#e8d9b9');gradient.addColorStop(1,'#66605a');c.fillStyle=gradient;c.fill();}
+    c.restore();c.save();c.beginPath();c.arc(cx,cy,scale*.5,0,Math.PI*2);if(this.textures.saturn?.complete)c.clip();else{const gradient=c.createLinearGradient(cx-scale/2,0,cx+scale/2,0);gradient.addColorStop(0,'#948675');gradient.addColorStop(.36,'#e1cfa7');gradient.addColorStop(.72,'#e8d9b9');gradient.addColorStop(1,'#66605a');c.fillStyle=gradient;c.fill();}
     if(this.textures.saturn?.complete)c.drawImage(this.textures.saturn,cx-scale*.5,cy-scale*.5,scale,scale);
     c.restore();
     c.save();c.translate(cx,cy);c.rotate(-.45);c.scale(1,Math.max(.045,Math.sin(angle)));c.beginPath();c.rect(-scale*1.2,0,scale*2.4,scale*2);c.clip();

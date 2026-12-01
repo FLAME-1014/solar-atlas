@@ -8,6 +8,14 @@ const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const cache = new Map();
 const runtimeVersion=process.env.SOLAR_CACHE_VERSION||Date.now().toString(36);
 
+// The dev server and the Pages build publish the same way: versioned entry files and the boot size table.
+export function publishPage(html,version){
+  return html.replace(/href="\.\/styles\.css(?:\?v=[^"]*)?"/,`href="./styles.css?v=${version}"`).replace(/src="\.\/bootstrap\.js(?:\?v=[^"]*)?"/,`src="./bootstrap.js?v=${version}"`);
+}
+export function publishScript(source,version,plan){
+  return source.replaceAll('__SOLAR_BUILD_VERSION__',version).replace('/*SOLAR_BOOT_PLAN*/null',plan);
+}
+
 export function createServer() {
   return http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -43,7 +51,8 @@ export function createServer() {
       target = await fs.realpath(target);
       if (!within(target)) { res.writeHead(403); res.end(); return; }
       let data = await fs.readFile(target);
-      if(path.basename(target)==='bootstrap.js'||path.basename(target)==='sw.js')data=Buffer.from(data.toString('utf8').replaceAll('__SOLAR_BUILD_VERSION__',runtimeVersion));
+      if(target===path.join(root,'index.html'))data=Buffer.from(publishPage(data.toString('utf8'),runtimeVersion));
+      if(target===path.join(root,'bootstrap.js')||target===path.join(root,'sw.js'))data=Buffer.from(publishScript(data.toString('utf8'),runtimeVersion,await fs.readFile(path.join(root,'assets/boot-plan.json'),'utf8')));
       res.writeHead(200, { 'Content-Type': mime[path.extname(target)] || 'application/octet-stream', 'Cache-Control': target.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=86400' : 'no-cache' });
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (error) {
