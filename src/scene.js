@@ -90,8 +90,15 @@ export class AtlasScene {
     const boot=window.solarBoot;let built;this.built=new Promise(resolve=>built=resolve);
     // Downloads start before the scene is assembled so the network and the processor work at the same time.
     const textures=this.loadTextures(),sky=this.loadSky(),asteroidBytes=this.download('asteroids',`./assets/catalog/${this.mobile?'asteroids-mobile':'asteroids'}.bin`);asteroidBytes.catch(()=>{});
+    // Building starts in a task of its own, apart from running the program file; a stage that yields steps
+    // (the bodies) gives the page a turn about every 12 ms.
     const stages=[()=>this.buildPlanets(),()=>{this.buildAsteroids();this.buildMissionMarkers();},()=>this.buildSkyFallback(),()=>this.buildGlobe(),()=>{this.extras=new SceneExtras(this);this.updatePositions();this.setLanding(true);}];
-    for(let i=0;i<stages.length;i++){stages[i]();boot?.report('build',(i+1)/stages.length);await yieldTask();}
+    await yieldTask();
+    for(let i=0;i<stages.length;i++){
+      const steps=stages[i]();
+      if(steps?.next){let start=performance.now();for(const step of steps)if(performance.now()-start>12){await yieldTask();start=performance.now();}}
+      boot?.report('build',(i+1)/stages.length);await yieldTask();
+    }
     boot?.done('build');built();
     this.renderer.domElement.dataset.ready='true';this.renderer.setAnimationLoop(()=>this.animate());
     if(boot&&!boot.entered())boot.coreReady(()=>this.reveal());else this.reveal();
@@ -167,7 +174,8 @@ export class AtlasScene {
     }
   }
 
-  buildPlanets() {
+  // One step per body (init runs the steps in slices).
+  *buildPlanets() {
     const sphere=new THREE.SphereGeometry(1,this.mobile?32:56,this.mobile?20:36);
     for(const p of [...PLANETS,...MOONS,...SMALL_BODIES]) {
       const group=new THREE.Group();const isSun=p.id==='sun';
@@ -193,6 +201,7 @@ export class AtlasScene {
       const select=()=>this.callbacks.onSelect?.({type:'planet',id:p.id}),small=SMALL_BODIES.includes(p),kind=small?'small':p.parent?'moon':'planet';
       // Comets and asteroids show short names; the full designation appears on hover.
       const label=small?this.makeLabel(p.short,p.shortName,select,kind,[p.en,p.name]):this.makeLabel(p.en,p.name,select,kind);record.label=label;this.labelItems.push({element:label,record,kind,rank:small?3:p.parent?2:1});
+      yield;
     }
     this.moonOrbit=line(circle(3.5),0x96a5b3,.3);this.solarRoot.add(this.moonOrbit);
     const grid=new THREE.PolarGridHelper(250,24,12,240,0x554b3b,0x282b30);grid.material.transparent=true;grid.material.opacity=.28;grid.visible=false;this.grid=grid;this.solarRoot.add(grid);
