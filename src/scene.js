@@ -92,7 +92,7 @@ export class AtlasScene {
     const textures=this.loadTextures(),sky=this.loadSky(),asteroidBytes=this.download('asteroids',`./assets/catalog/${this.mobile?'asteroids-mobile':'asteroids'}.bin`);asteroidBytes.catch(()=>{});
     // Building starts in a task of its own, apart from running the program file; a stage that yields steps
     // (the bodies) gives the page a turn about every 12 ms.
-    const stages=[()=>this.buildPlanets(),()=>{this.buildAsteroids();this.buildMissionMarkers();},()=>this.buildSkyFallback(),()=>this.buildGlobe(),()=>{this.extras=new SceneExtras(this);this.updatePositions();this.setLanding(true);}];
+    const stages=[()=>this.buildPlanets(),()=>{const asteroids=this.buildAsteroids();this.buildMissionMarkers();return asteroids;},()=>this.buildSkyFallback(),()=>this.buildGlobe(),()=>{this.extras=new SceneExtras(this);this.updatePositions();this.setLanding(true);}];
     await yieldTask();
     for(let i=0;i<stages.length;i++){
       const steps=stages[i]();
@@ -214,9 +214,9 @@ export class AtlasScene {
     label.addEventListener('pointerdown',event=>event.stopPropagation());label.addEventListener('click',event=>{event.stopPropagation();onClick();});this.labelsElement.append(label);return label;
   }
 
-  buildAsteroids() {
+  *buildAsteroids() {
     const random=seeded(305);const positions=[];const colors=[];const c=new THREE.Color();
-    for(let i=0;i<6000;i++) {const a=random()*Math.PI*2;const r=lerp(60,71,random());positions.push(Math.cos(a)*r,(random()-.5)*2.2,Math.sin(a)*r);c.setHSL(.1,.1,lerp(.28,.75,random()));colors.push(c.r,c.g,c.b);}
+    for(let i=0;i<6000;i++) {const a=random()*Math.PI*2;const r=lerp(60,71,random());positions.push(Math.cos(a)*r,(random()-.5)*2.2,Math.sin(a)*r);c.setHSL(.1,.1,lerp(.28,.75,random()));colors.push(c.r,c.g,c.b);if(i&&i%500===499)yield;}
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
     this.asteroids=new THREE.Points(geo,new THREE.PointsMaterial({size:.09,vertexColors:true,transparent:true,opacity:.4,sizeAttenuation:true,depthWrite:false}));this.solarRoot.add(this.asteroids);
   }
@@ -254,9 +254,9 @@ export class AtlasScene {
     this.tip.style.transform=`translate(${Math.round(clientX-rect.left+14)}px,${Math.round(clientY-rect.top+14)}px)`;
   }
 
-  buildSkyFallback() {
+  *buildSkyFallback() {
     const random=seeded(1002),count=3500,positions=new Float32Array(count*3),colors=new Float32Array(count*3),sizes=new Float32Array(count);
-    for(let i=0;i<count;i++){const ra=random()*360,dec=Math.asin(random()*2-1)/DEG,p=astro(ra,dec,2200),mag=1.5+random()*4.5,b=starBrightness(mag);positions.set([p.x,p.y,p.z],i*3);colors.set([b*.9,b*.95,b],i*3);sizes[i]=starSize(mag);}
+    for(let i=0;i<count;i++){const ra=random()*360,dec=Math.asin(random()*2-1)/DEG,p=astro(ra,dec,2200),mag=1.5+random()*4.5,b=starBrightness(mag);positions.set([p.x,p.y,p.z],i*3);colors.set([b*.9,b*.95,b],i*3);sizes[i]=starSize(mag);if(i&&i%500===499)yield;}
     this.starPoints=new THREE.Points(starGeometry(positions,colors,sizes),starMaterial(this.pointScale,.85));this.starPoints.frustumCulled=false;this.skyRoot.add(this.starPoints);
     this.constellationRoot=new THREE.Group();this.constellationRoot.visible=false;this.skyRoot.add(this.constellationRoot);
     this.constellations=CONSTELLATIONS.map(c=>({...c,lines:[c.points],coord:c.points[Math.floor(c.points.length/2)]}));
@@ -434,7 +434,18 @@ export class AtlasScene {
     if(!this.scienceGroups.has(id)) {
       const group=new THREE.Group();this.scienceRoot.add(group);this.scienceGroups.set(id,group);
       if(id==='magnetic') {
-        for(let j=0;j<14;j++)for(let l=2;l<=6;l+=1.4){const phi=j/14*Math.PI*2;const points=[];for(let k=1;k<90;k++){const theta=k/90*Math.PI,r=l*Math.sin(theta)**2;points.push(V(Math.sin(theta)*Math.cos(phi)*r,Math.cos(theta)*r,Math.sin(theta)*Math.sin(phi)*r));}group.add(line(points,j%2?0x70c5db:0xaaa0e3,.32));}
+        const positions=[],colors=[],color=new THREE.Color();
+        for(const shell of [1.9,2.6,3.3])for(let longitude=0;longitude<10;longitude++){
+          const phi=longitude/10*Math.PI*2;color.set(longitude%2?0x70c5db:0xaaa0e3);
+          for(let sample=1;sample<90;sample++)for(const step of [sample-1,sample]){
+            const theta=step/90*Math.PI,r=shell*Math.sin(theta)**2;
+            positions.push(Math.sin(theta)*Math.cos(phi)*r,Math.cos(theta)*r,Math.sin(theta)*Math.sin(phi)*r);
+            colors.push(color.r,color.g,color.b);
+          }
+        }
+        const field=new THREE.BufferGeometry();
+        field.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));field.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+        group.add(new THREE.LineSegments(field,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.2,depthWrite:false})));
         const belt=new THREE.Mesh(new THREE.TorusGeometry(2.4,.45,12,70),new THREE.MeshBasicMaterial({color:0xb889cf,transparent:true,opacity:.08,depthWrite:false,wireframe:true}));belt.rotation.x=Math.PI/2;group.add(belt);this.magneticGroup=group;
         const solarWind=[];for(let i=0;i<60;i++){const y=(i%10-5)*1.3,z=(Math.floor(i/10)-3)*1.3;solarWind.push(V(-13,y,z),V(-7,y,z));}const geom=new THREE.BufferGeometry().setFromPoints(solarWind);group.add(new THREE.LineSegments(geom,new THREE.LineBasicMaterial({color:0xc7a97a,transparent:true,opacity:.22})));
       }
