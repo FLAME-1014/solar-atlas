@@ -435,8 +435,8 @@ export class AtlasScene {
       const group=new THREE.Group();this.scienceRoot.add(group);this.scienceGroups.set(id,group);
       if(id==='magnetic') {
         const positions=[],colors=[],color=new THREE.Color();
-        for(const shell of [1.9,2.6,3.3])for(let longitude=0;longitude<10;longitude++){
-          const phi=longitude/10*Math.PI*2;color.set(longitude%2?0x70c5db:0xaaa0e3);
+        for(const shell of [1.9,2.6,3.3])for(let longitude=0;longitude<8;longitude++){
+          const phi=longitude/8*Math.PI*2;color.set(longitude%2?0x70c5db:0xaaa0e3);
           for(let sample=1;sample<90;sample++)for(const step of [sample-1,sample]){
             const theta=step/90*Math.PI,r=shell*Math.sin(theta)**2;
             positions.push(Math.sin(theta)*Math.cos(phi)*r,Math.cos(theta)*r,Math.sin(theta)*Math.sin(phi)*r);
@@ -446,7 +446,7 @@ export class AtlasScene {
         const field=new THREE.BufferGeometry();
         field.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));field.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
         group.add(new THREE.LineSegments(field,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.2,depthWrite:false})));
-        const belt=new THREE.Mesh(new THREE.TorusGeometry(2.4,.45,12,70),new THREE.MeshBasicMaterial({color:0xb889cf,transparent:true,opacity:.08,depthWrite:false,wireframe:true}));belt.rotation.x=Math.PI/2;group.add(belt);this.magneticGroup=group;
+        const belt=new THREE.Mesh(new THREE.TorusGeometry(2.4,.42,8,48),new THREE.MeshBasicMaterial({color:0xb889cf,transparent:true,opacity:.035,depthWrite:false,side:THREE.DoubleSide}));belt.rotation.x=Math.PI/2;group.add(belt);this.magneticGroup=group;
         const solarWind=[];for(let i=0;i<60;i++){const y=(i%10-5)*1.3,z=(Math.floor(i/10)-3)*1.3;solarWind.push(V(-13,y,z),V(-7,y,z));}const geom=new THREE.BufferGeometry().setFromPoints(solarWind);group.add(new THREE.LineSegments(geom,new THREE.LineBasicMaterial({color:0xc7a97a,transparent:true,opacity:.22})));
       }
       if(id==='heliosphere') {

@@ -6,7 +6,7 @@
 
 文字资料版：https://flame-1014.github.io/solar-atlas/lite.html
 
-参考 Solar System Atlas 的视觉和探索路径独立实现。功能复查与剩余精度差异见 [FUNCTION-AUDIT.md](./FUNCTION-AUDIT.md)；素材出处见 [ATTRIBUTION.md](./ATTRIBUTION.md)。
+参考 Solar System Atlas 的视觉和探索路径独立实现。本轮评估与后续计划见 [docs/assessment-and-roadmap.md](./docs/assessment-and-roadmap.md)，功能复查与剩余精度差异见 [FUNCTION-AUDIT.md](./FUNCTION-AUDIT.md)，素材出处见 [ATTRIBUTION.md](./ATTRIBUTION.md)。
 
 ## 手机启动修复
 
@@ -73,7 +73,7 @@ npm run test:completion
 ```
 
 - `check`：语法、目录唯一性、轨道边界、贴图、插画、恒星分块、小行星和天气文件。
-- `test`：21项主要交互回归。
+- `test`：主要交互回归，并检查默认标签布局、启动资源到齐、深空计数与磁层显示。
 - `test:mobile`：Chrome、WebKit、无WebGL、贴图挂起、程序包失败。
 - `test:completion`：新目录、地形、演化、DSN、波段、插画、物种与天气。
 - `test:mobile` 另测 390px 手机上的磁层图层密度和触控范围；`npm run perf` 在桌面和模拟 4G 手机上记录启动下载量、主线程长任务及进场帧率。
