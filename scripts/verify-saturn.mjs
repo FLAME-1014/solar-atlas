@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
 import { createServer } from '../server.mjs';
+import { launchChromium, isolate } from './browser.mjs';
 
 const server=createServer();
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -9,9 +9,9 @@ const desktop={viewport:{width:1440,height:900}};
 const phone={viewport:{width:390,height:844},hasTouch:true,isMobile:true};
 let browser;
 try {
-  browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+  browser=await launchChromium({args:['--use-angle=swiftshader']});
   async function withPage(options,scenario,test){
-    const context=await browser.newContext({...options,serviceWorkers:'block'});
+    const context=await browser.newContext({...options,serviceWorkers:'block'});await isolate(context,url);
     try {
       const page=await context.newPage();
       page.setDefaultTimeout(16000);
@@ -132,7 +132,7 @@ try {
     });
     assert(frames.length>30&&frames.every(frame=>frame.inView));
     assert(frames.at(-1).phase==='arrived'&&frames.at(-1).width>.45&&frames.at(-1).width<.70&&Math.abs(frames.at(-1).angle-5)<2,JSON.stringify({last:frames.at(-1),widthRange:[Math.min(...frames.map(frame=>frame.width)),Math.max(...frames.map(frame=>frame.width))]}));
-    await page.screenshot({path:'shots/saturn-mobile-arrival.png'});
+    await page.screenshot({path:'output/saturn-mobile-arrival.png'});
     assert(await page.locator('#saturn-status').evaluate(element=>element.getBoundingClientRect().bottom<844));
   });
 

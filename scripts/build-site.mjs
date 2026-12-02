@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { publishPage, publishScript } from '../server.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'dist');
@@ -21,20 +22,22 @@ for (const file of ['index.html', 'styles.css', 'favicon.svg', 'ATTRIBUTION.md',
   await fs.copyFile(path.join(root, file), path.join(output, file));
 }
 const page = await fs.readFile(path.join(output, 'index.html'), 'utf8');
-const publishedPage = page
-  .replace('href="./styles.css"', `href="./styles.css?v=${version}"`)
-  .replace(/src="\.\/bootstrap\.js\?v=[^"']+"/, `src="./bootstrap.js?v=${version}"`);
+const publishedPage = publishPage(page, version);
 assert.equal(publishedPage.match(/<link\s+rel="stylesheet"\s+href="([^"<>]+)"\s*>/)?.[1], `./styles.css?v=${version}`, 'Published stylesheet link must be valid and versioned');
 assert.equal(publishedPage.match(/<script\s+src="([^"<>]*bootstrap\.js\?v=[^"<>]+)"\s*><\/script>/)?.[1], `./bootstrap.js?v=${version}`, 'Published bootstrap script must be valid and versioned');
 assert.match(publishedPage, /<script\s+src="\.\/config\.js"\s*><\/script>/, 'Published config must remain a separate script');
 await fs.writeFile(path.join(output, 'index.html'), publishedPage);
+const bootPlan = await fs.readFile(path.join(root, 'assets', 'boot-plan.json'), 'utf8');
 for (const file of ['bootstrap.js', 'sw.js']) {
   const target = path.join(output, file);
   const content = await fs.readFile(target, 'utf8');
-  await fs.writeFile(target, content.replaceAll('__SOLAR_BUILD_VERSION__', version));
+  await fs.writeFile(target, publishScript(content, version, bootPlan));
 }
+assert(!(await fs.readFile(path.join(output, 'bootstrap.js'), 'utf8')).includes('/*SOLAR_BOOT_PLAN*/null'), 'Published bootstrap must carry the boot size table');
+// assets/textures holds the archival originals; the site serves only the derived base/ and hd/ tiers.
+const archival = path.join(root, 'assets', 'textures');
 for (const directory of ['src', 'assets']) {
-  await fs.cp(path.join(root, directory), path.join(output, directory), { recursive: true });
+  await fs.cp(path.join(root, directory), path.join(output, directory), { recursive: true, filter: source => source !== archival });
 }
 await fs.writeFile(
   path.join(output, 'config.js'),

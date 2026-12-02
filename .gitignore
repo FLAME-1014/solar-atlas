@@ -3,4 +3,6 @@ node_modules/
 *.log
 /assets/app.bundle.js
 /assets/app-icon.png
+/assets/boot-plan.json
+/assets/catalog/asteroids-mobile.bin
 dist/

@@ -35,13 +35,16 @@
     <symbol id="i-volume" viewBox="0 0 24 24"><path d="m11 4-6 5H2v6h3l6 5Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
   </defs></svg>
 
-  <main id="universe" aria-label="天体探索场景"><div id="scene"></div><div id="scene-labels"></div></main>
+  <main id="universe" aria-label="天体探索场景"><div id="scene"></div><div id="scene-labels"></div><div id="scene-tip" class="scene-tip" role="tooltip" hidden></div></main>
   <div id="earth-map" hidden></div>
   <div class="vignette" aria-hidden="true"></div><div class="grain" aria-hidden="true"></div>
+  <div id="activity" class="activity" role="progressbar" aria-label="正在载入内容" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
 
   <section id="boot" aria-label="正在加载图谱">
-    <div class="boot-orbits"><i></i><i></i><i></i><div class="boot-center"><span class="eyebrow">ESTABLISHING ORBIT</span><strong id="boot-percent">000<span>%</span></strong><p id="boot-stage">正在展开太阳系</p></div></div>
-    <div class="boot-footer"><span>01 <b>星历与轨道</b><br>02 <b>天体贴图</b><br>03 <b>星图与界面</b></span><span>SOLAR ATLAS<br>HELIOCENTRIC · J2000</span></div>
+    <div class="boot-orbits"><i></i><i></i><i></i><div class="boot-center"><span class="eyebrow">ESTABLISHING ORBIT</span><strong id="boot-percent" role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">000<span>%</span></strong><p id="boot-stage">正在展开太阳系</p>
+      <div id="boot-recovery" class="boot-recovery" hidden><p id="boot-recovery-note"></p><button id="boot-enter" class="secondary-button">先进入图谱</button><button id="boot-lite" class="secondary-button">兼容视图</button><button id="boot-retry" class="quiet-button">重新加载</button><a href="./lite.html#saturn">打开土星文字资料 ↗</a></div>
+    </div></div>
+    <div class="boot-footer"><ol class="boot-steps"><li data-boot-group="program">01 <b>程序与轨道</b></li><li data-boot-group="textures">02 <b>天体贴图</b></li><li data-boot-group="catalogs">03 <b>星表与画面</b></li></ol><span>SOLAR ATLAS<br>HELIOCENTRIC · J2000</span></div>
     <a class="boot-safe-link" href="./lite.html#saturn" id="boot-saturn-link">启动遇到问题？打开土星文字资料 ↗</a>
   </section>
 
@@ -70,7 +73,7 @@
     <div class="zoom-controls"><button class="icon-button" id="zoom-in" aria-label="放大">＋</button><button class="icon-button" id="zoom-out" aria-label="缩小">−</button><button class="icon-button" id="reset-view" aria-label="重置视角">◎</button></div>
     <div id="view-caption" class="view-caption"><span class="status-dot"></span><span id="view-caption-text">距离与天体尺寸经压缩 · 轨道方向为示意排布</span></div>
     <section id="timeline" class="timeline" aria-label="航天任务时间线"><button id="timeline-toggle" class="timeline-handle" aria-label="展开时间线" aria-expanded="false"></button><div class="timeline-top"><div class="timeline-summary"><strong id="timeline-year">2026</strong><span id="timeline-count">38 收录任务</span><span class="timeline-extra">人类的探索足迹</span></div><button id="timeline-play" class="pill-button"><span>▶</span><span data-i18n="replay">回放这段时期</span></button><small>拖动时间线 · 圆点是发射事件 · 横条是任务跨度</small></div><div class="timeline-events" id="timeline-events"></div><input id="year-range" type="range" min="1957" max="2026" step="0.02" value="2026" aria-label="年份"><div id="timeline-ticks" class="timeline-ticks"></div><div id="timeline-list" class="timeline-list"></div></section>
-    <div id="deep-status" class="deep-status" hidden><p>拖动环顾全天 · 滚轮缩放 · 单击标记查看档案</p><div><span>RA <b id="sky-ra">268.0°</b></span><span>DEC <b id="sky-dec">−27.0°</b></span><span>FOV <b id="sky-fov">72.0°</b></span><span>星 <b id="sky-stars">—</b></span></div><small>观测影像 · 非实时天空 · ESO / S. Brunier · Stellarium</small></div>
+    <div id="deep-status" class="deep-status" hidden><p>拖动环顾全天 · 滚轮缩放 · 单击标记查看档案</p><div><span>RA <b id="sky-ra">268.0°</b></span><span>DEC <b id="sky-dec">−27.0°</b></span><span>FOV <b id="sky-fov">72.0°</b></span><span class="sky-count">恒星 <b id="sky-stars">—</b></span></div><small>观测影像 · 非实时天空 · ESO / S. Brunier · Stellarium</small></div>
     <button id="deep-directory" class="icon-button deep-directory" aria-label="深空目录" hidden><svg><use href="#i-book"/></svg></button>
 
     <section id="flight-ui" class="flight-ui" hidden aria-label="飞行仪表">
@@ -125,6 +128,6 @@
   <dialog id="info-dialog" class="info-dialog" aria-labelledby="info-title"><header><div><span class="eyebrow" id="info-kicker">SOLAR ATLAS</span><h2 id="info-title"></h2></div><button id="close-info" class="icon-button" aria-label="关闭对话框"><svg><use href="#i-close"/></svg></button></header><div id="info-content"></div></dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript><p style="position:fixed;z-index:200;bottom:20px;left:20px;background:#111;padding:20px">请启用 JavaScript，或<a href="./lite.html">打开文字资料版</a>。</p></noscript>
-  <script src="./bootstrap.js?v=20261121-2"></script>
+  <script src="./bootstrap.js"></script>
 </body>
 </html>

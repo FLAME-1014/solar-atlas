@@ -6,15 +6,15 @@
 
 文字资料版：https://flame-1014.github.io/solar-atlas/lite.html
 
-参考 Solar System Atlas 的视觉和探索路径独立实现。功能复查与剩余精度差异见 [FUNCTION-AUDIT.md](./FUNCTION-AUDIT.md)；素材出处见 [ATTRIBUTION.md](./ATTRIBUTION.md)。
+参考 Solar System Atlas 的视觉和探索路径独立实现。本轮评估与后续计划见 [docs/assessment-and-roadmap.md](./docs/assessment-and-roadmap.md)，功能复查与剩余精度差异见 [FUNCTION-AUDIT.md](./FUNCTION-AUDIT.md)，素材出处见 [ATTRIBUTION.md](./ATTRIBUTION.md)。
 
 ## 手机启动修复
 
-启动不再依赖 import map；浏览器使用编译后的经典脚本包。基础场景先出现，贴图、星表、卫星与小行星资料随后按需加载。
+启动不再依赖 import map；浏览器使用编译后的经典脚本包。首屏显示按实际下载进度和场景构建进度计算的完整百分比。默认图谱所需的基础贴图、星表与小行星目录全部就绪并预热画面后才显示 100%；等待较久时可以先进入，剩余内容在后台继续载入。
 
 WebGL 创建失败或图形上下文中断时自动进入 Canvas 2D 兼容视图，仍可搜索和阅读档案。程序加载失败时显示重试、兼容入口和独立文字资料版，避免停在没有提示的 0%。
 
-移动版使用降采样贴图和较低像素比；自动档在低帧率时继续降低分辨率。GitHub 发布使用提交号更新脚本和样式的缓存版本。
+桌面和手机使用 1024 像素基础贴图；桌面接近或选择天体时按需载入最高 2048 像素高清贴图，手机使用完整星表并仅下载前 55,000 个小行星轨道以绘制低层粒子。场景和目录分步处理，贴图解码放在后台，显卡上传每帧至多一张；自动画质在低帧率时继续降低分辨率。
 
 ## 当前内容
 
@@ -49,7 +49,7 @@ npm run dev
 
 手机打开公网地址后，可使用浏览器“添加到主屏幕”安装。首次完成缓存后，即便暂时离线，也可打开文字资料页和已缓存的基础静态资源；天气、DSN和在线底图仍须联网。
 
-`npm run build` 生成 `assets/app.bundle.js`、主屏图标和 `lite.html`。贴图与目录已保存在项目中，无需重新下载。`npm run assets:mobile` 生成移动贴图；`npm run weather` 获取新的全球天气采样快照，失败时保留已有资料。
+`npm run build` 生成 `assets/app.bundle.js`、基础进度所需资源大小表、主屏图标和 `lite.html`。贴图与目录已保存在项目中，无需重新下载。`npm run assets:textures` 根据保留的原始贴图生成 `assets/base/` 和 `assets/hd/`；`npm run weather` 获取新的全球天气采样快照，失败时保留已有资料。
 
 ## 数据精度
 
@@ -73,9 +73,10 @@ npm run test:completion
 ```
 
 - `check`：语法、目录唯一性、轨道边界、贴图、插画、恒星分块、小行星和天气文件。
-- `test`：21项主要交互回归。
+- `test`：主要交互回归，并检查默认标签布局、启动资源到齐、深空计数与磁层显示。
 - `test:mobile`：Chrome、WebKit、无WebGL、贴图挂起、程序包失败。
 - `test:completion`：新目录、地形、演化、DSN、波段、插画、物种与天气。
+- `test:mobile` 另测 390px 手机上的磁层图层密度和触控范围；`npm run perf` 在桌面和模拟 4G 手机上记录启动下载量、主线程长任务及进场帧率。
 
 截图与JSON结果位于 `output/`，不进入Git。
 
